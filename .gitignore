@@ -46,4 +46,4 @@ hs_err_pid*
 coverage/
 
 # Docker
-.dockerignore
+.dockerignore.local
