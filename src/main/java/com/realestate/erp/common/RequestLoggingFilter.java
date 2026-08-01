@@ -1,6 +1,7 @@
 package com.realestate.erp.common;
 
 import com.realestate.erp.constants.ApiConstants;
+import com.realestate.erp.tenant.TenantContextHolder;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,6 +51,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
             long duration = System.currentTimeMillis() - started;
             log.info("{} {} -> {} ({} ms)", request.getMethod(), request.getRequestURI(), response.getStatus(), duration);
             RequestContextHolder.clear();
+            TenantContextHolder.clear();
             MDC.clear();
         }
     }

@@ -157,6 +157,8 @@ app:
     default-page: 0
     default-size: 20
     max-size: 100
+  storage:
+    local-base-path: ${STORAGE_LOCAL_PATH:./storage}
 
 # Logging
 logging:

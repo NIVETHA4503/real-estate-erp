@@ -31,6 +31,9 @@ Thumbs.db
 logs/
 *.log
 
+# Local file storage
+storage/
+
 # Env / secrets
 .env
 .env.*

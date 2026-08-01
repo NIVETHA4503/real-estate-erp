@@ -2,10 +2,14 @@ package com.realestate.erp.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.Setter;
@@ -21,7 +25,12 @@ import java.util.UUID;
 
 /**
  * Shared persistence base for all domain entities.
- * Soft-delete and optimistic locking are first-class concerns.
+ * <ul>
+ *   <li>Internal {@code id} (Long) — never expose via public APIs</li>
+ *   <li>Public {@code publicId} (UUID) — safe external identifier</li>
+ *   <li>Multi-tenant {@code company} association</li>
+ *   <li>Soft-delete via {@code deletedAt}/{@code deletedBy}</li>
+ * </ul>
  */
 @Getter
 @Setter
@@ -30,9 +39,16 @@ import java.util.UUID;
 public abstract class BaseEntity implements Serializable {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id", nullable = false, updatable = false)
-    private UUID id;
+    private Long id;
+
+    @Column(name = "public_id", nullable = false, updatable = false, unique = true)
+    private UUID publicId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "company_id")
+    private Company company;
 
     @CreationTimestamp
     @Column(name = "created_date", nullable = false, updatable = false)
@@ -53,10 +69,36 @@ public abstract class BaseEntity implements Serializable {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
-    @Column(name = "deleted", nullable = false)
-    private boolean deleted = false;
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by", length = 100)
+    private String deletedBy;
 
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
+
+    @PrePersist
+    protected void onPrePersist() {
+        if (publicId == null) {
+            publicId = UUID.randomUUID();
+        }
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    public void softDelete(String actor) {
+        this.deletedAt = Instant.now();
+        this.deletedBy = actor;
+        this.active = false;
+    }
+
+    public void restore() {
+        this.deletedAt = null;
+        this.deletedBy = null;
+        this.active = true;
+    }
 }

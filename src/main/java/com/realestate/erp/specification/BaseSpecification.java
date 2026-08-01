@@ -3,7 +3,6 @@ package com.realestate.erp.specification;
 import com.realestate.erp.entity.BaseEntity;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
-import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -22,11 +21,20 @@ public final class BaseSpecification {
 
     public static <T extends BaseEntity> Specification<T> isNotDeleted() {
         return (Root<T> root, CriteriaQuery<?> query, CriteriaBuilder cb) ->
-                cb.isFalse(root.get("deleted"));
+                cb.isNull(root.get("deletedAt"));
     }
 
     public static <T extends BaseEntity> Specification<T> activeAndNotDeleted() {
         return Specification.allOf(isActive(), isNotDeleted());
+    }
+
+    public static <T extends BaseEntity> Specification<T> belongsToCompany(Long companyId) {
+        return (root, query, cb) -> {
+            if (companyId == null) {
+                return cb.conjunction();
+            }
+            return cb.equal(root.get("company").get("id"), companyId);
+        };
     }
 
     public static <T extends BaseEntity> Specification<T> attributeEquals(String attribute, Object value) {

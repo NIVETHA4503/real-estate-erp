@@ -1,13 +1,13 @@
 package com.realestate.erp.audit;
 
 import com.realestate.erp.constants.AppConstants;
+import com.realestate.erp.tenant.TenantContextHolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class AuditAspect {
 
-    private final ApplicationEventPublisher eventPublisher;
+    private final AuditLogService auditLogService;
 
     @Around("@annotation(auditable)")
     public Object audit(ProceedingJoinPoint joinPoint, Auditable auditable) throws Throwable {
@@ -29,9 +29,16 @@ public class AuditAspect {
                 ? signature.getDeclaringType().getSimpleName()
                 : auditable.resource();
 
-        AuditEvent event = AuditEvent.of(action, resource, resolveActor(), "Completed successfully");
-        eventPublisher.publishEvent(event);
-        log.debug("Published audit event: action={}, resource={}, actor={}", action, resource, event.actor());
+        auditLogService.record(
+                TenantContextHolder.getCompanyId(),
+                resource,
+                resource,
+                action,
+                null,
+                "Completed successfully",
+                resolveActor(),
+                null);
+        log.debug("Persisted audit via @Auditable: action={}, resource={}", action, resource);
         return result;
     }
 

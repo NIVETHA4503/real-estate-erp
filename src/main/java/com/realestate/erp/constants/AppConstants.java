@@ -15,6 +15,6 @@ public final class AppConstants {
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 100;
 
-    public static final String SOFT_DELETE_FILTER = "deletedFilter";
-    public static final String SOFT_DELETE_PARAM = "isDeleted";
+    public static final String SOFT_DELETE_FILTER = "deletedAtFilter";
+    public static final String HEADER_COMPANY_PUBLIC_ID = "X-Company-Id";
 }

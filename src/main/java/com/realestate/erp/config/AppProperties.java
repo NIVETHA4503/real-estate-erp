@@ -12,8 +12,13 @@ public record AppProperties(
         String timezone,
         Cors cors,
         Security security,
-        Pagination pagination
+        Pagination pagination,
+        Storage storage
 ) {
+
+    public AppProperties {
+        storage = storage == null ? new Storage("./storage") : storage;
+    }
 
     public record Cors(
             List<String> allowedOrigins,
@@ -41,5 +46,8 @@ public record AppProperties(
     }
 
     public record Pagination(int defaultPage, int defaultSize, int maxSize) {
+    }
+
+    public record Storage(String localBasePath) {
     }
 }
