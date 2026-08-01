@@ -1,0 +1,10 @@
+# Ignore build context noise
+.git
+.idea
+.vscode
+target
+logs
+*.md
+!README.md
+.env
+.env.*
