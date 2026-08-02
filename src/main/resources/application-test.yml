@@ -14,6 +14,14 @@ spring:
     console:
       enabled: false
 
+app:
+  security:
+    jwt:
+      secret: change-me-in-production-use-at-least-256-bit-secret-key
+      access-token-expiration-ms: 900000
+      refresh-token-expiration-ms: 604800000
+      issuer: real-estate-erp
+
 logging:
   level:
     com.realestate.erp: DEBUG

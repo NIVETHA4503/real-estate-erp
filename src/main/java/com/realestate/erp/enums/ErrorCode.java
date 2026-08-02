@@ -17,12 +17,15 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED("ERP-0006", "Method not allowed", HttpStatus.METHOD_NOT_ALLOWED),
     UNSUPPORTED_MEDIA_TYPE("ERP-0007", "Unsupported media type", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
 
-    // Security (prepared for future auth)
+    // Security / IAM
     UNAUTHORIZED("ERP-1001", "Unauthorized", HttpStatus.UNAUTHORIZED),
     FORBIDDEN("ERP-1002", "Forbidden", HttpStatus.FORBIDDEN),
     INVALID_TOKEN("ERP-1003", "Invalid token", HttpStatus.UNAUTHORIZED),
     EXPIRED_TOKEN("ERP-1004", "Expired token", HttpStatus.UNAUTHORIZED),
     INVALID_CREDENTIALS("ERP-1005", "Invalid credentials", HttpStatus.UNAUTHORIZED),
+    ACCOUNT_LOCKED("ERP-1006", "Account is locked", HttpStatus.UNAUTHORIZED),
+    ACCOUNT_INACTIVE("ERP-1007", "Account is inactive", HttpStatus.UNAUTHORIZED),
+    REFRESH_TOKEN_INVALID("ERP-1008", "Refresh token is invalid", HttpStatus.UNAUTHORIZED),
 
     // Business foundation
     BUSINESS_RULE_VIOLATION("ERP-2001", "Business rule violation", HttpStatus.UNPROCESSABLE_ENTITY),

@@ -94,7 +94,16 @@ mvn clean verify
 
 ## Security status
 
-Authentication is **not implemented**. Security filter chain, CORS, JWT properties, and password encoder are prepared. Endpoints remain `permitAll` until the auth module lands.
+JWT authentication is implemented:
+
+- `POST /api/v1/auth/login` — companyCode + username/email + password
+- `POST /api/v1/auth/refresh` — rotate refresh token
+- `POST /api/v1/auth/logout` — revoke refresh token
+- `GET /api/v1/auth/me` — current user profile
+
+Demo seed (Flyway V4): company `DEMO001`, user `admin` / `ChangeMe@123`
+
+Protected APIs require `Authorization: Bearer <accessToken>`. Health, Swagger, and auth login/refresh/logout remain public.
 
 ## Next iterations
 

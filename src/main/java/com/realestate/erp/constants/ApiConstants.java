@@ -8,6 +8,7 @@ public final class ApiConstants {
 
     public static final String API_V1 = "/v1";
     public static final String HEALTH = "/health";
+    public static final String AUTH = "/auth";
     public static final String ACTUATOR = "/actuator";
     public static final String SWAGGER_UI = "/swagger-ui";
     public static final String API_DOCS = "/v3/api-docs";
