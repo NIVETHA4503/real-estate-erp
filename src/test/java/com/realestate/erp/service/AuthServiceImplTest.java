@@ -6,11 +6,11 @@ import com.realestate.erp.dto.auth.LoginRequestDto;
 import com.realestate.erp.entity.Company;
 import com.realestate.erp.entity.Role;
 import com.realestate.erp.entity.UserAccount;
+import com.realestate.erp.enums.CompanyStatus;
 import com.realestate.erp.enums.ErrorCode;
 import com.realestate.erp.enums.UserStatus;
 import com.realestate.erp.exception.BusinessException;
 import com.realestate.erp.repository.CompanyRepository;
-import com.realestate.erp.repository.RefreshTokenRepository;
 import com.realestate.erp.repository.UserAccountRepository;
 import com.realestate.erp.security.JwtTokenProvider;
 import com.realestate.erp.security.userdetails.AuthenticatedUser;
@@ -19,7 +19,6 @@ import com.realestate.erp.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -33,9 +32,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,11 +43,11 @@ class AuthServiceImplTest {
 
     @Mock private CompanyRepository companyRepository;
     @Mock private UserAccountRepository userAccountRepository;
-    @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private JwtTokenProvider jwtTokenProvider;
     @Mock private CustomUserDetailsService userDetailsService;
-    @Mock private ApplicationConfigService applicationConfigService;
+    @Mock private LoginAttemptService loginAttemptService;
+    @Mock private RefreshTokenService refreshTokenService;
     @Mock private ActivityLogService activityLogService;
 
     @InjectMocks
@@ -64,6 +63,8 @@ class AuthServiceImplTest {
         company.setPublicId(UUID.randomUUID());
         company.setCompanyCode("DEMO001");
         company.setCompanyName("Demo");
+        company.setStatus(CompanyStatus.ACTIVE);
+        company.setActive(true);
 
         user = new UserAccount();
         user.setId(10L);
@@ -95,7 +96,7 @@ class AuthServiceImplTest {
                 .companyCode("DEMO001")
                 .username("admin")
                 .email(user.getEmail())
-                .password("hashed")
+                .password("")
                 .active(true)
                 .locked(false)
                 .authorities(Set.of(new SimpleGrantedAuthority("ROLE_COMPANY_ADMIN")))
@@ -104,8 +105,6 @@ class AuthServiceImplTest {
         when(jwtTokenProvider.generateAccessToken(principal)).thenReturn("access-token");
         when(jwtTokenProvider.generateRefreshToken(principal)).thenReturn("refresh-token");
         when(jwtTokenProvider.getAccessTokenExpirationMs()).thenReturn(900000L);
-        when(jwtTokenProvider.getRefreshTokenExpirationMs()).thenReturn(604800000L);
-        when(refreshTokenRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(userAccountRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         AuthTokenResponseDto response = authService.login(
@@ -115,29 +114,26 @@ class AuthServiceImplTest {
 
         assertThat(response.accessToken()).isEqualTo("access-token");
         assertThat(response.refreshToken()).isEqualTo("refresh-token");
-        assertThat(response.username()).isEqualTo("admin");
+        verify(loginAttemptService).reset(user);
         verify(activityLogService).logLogin("127.0.0.1", "JUnit");
-        verify(refreshTokenRepository).save(any());
+        verify(refreshTokenService).store(eq(user), eq(company), eq("refresh-token"), eq("127.0.0.1"), eq("JUnit"));
     }
 
     @Test
-    void loginRejectsInvalidPasswordAndIncrementsFailures() {
+    void loginRejectsInvalidPasswordAndRegistersFailure() {
         when(companyRepository.findByCompanyCodeAndDeletedAtIsNull("DEMO001")).thenReturn(Optional.of(company));
         when(userAccountRepository.findWithAccessByCompanyIdAndLogin(1L, "admin")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
-        when(applicationConfigService.getInt(anyString(), eq(5))).thenReturn(5);
-        when(userAccountRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         assertThatThrownBy(() -> authService.login(
-                new LoginRequestDto("DEMO001", "admin", "wrong-password"),
+                new LoginRequestDto("DEMO001", "admin", "WrongPass1!"),
                 "127.0.0.1",
                 "JUnit"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(ex -> ((BusinessException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.INVALID_CREDENTIALS);
 
-        ArgumentCaptor<UserAccount> captor = ArgumentCaptor.forClass(UserAccount.class);
-        verify(userAccountRepository).save(captor.capture());
-        assertThat(captor.getValue().getFailedLoginAttempts()).isEqualTo(1);
+        verify(loginAttemptService).registerFailure(eq(user), any());
+        verify(loginAttemptService, never()).reset(any());
     }
 }

@@ -21,6 +21,10 @@ app:
       access-token-expiration-ms: 900000
       refresh-token-expiration-ms: 604800000
       issuer: real-estate-erp
+      audience: real-estate-erp-api
+    rate-limit:
+      requests: 1000
+      window-ms: 60000
 
 logging:
   level:

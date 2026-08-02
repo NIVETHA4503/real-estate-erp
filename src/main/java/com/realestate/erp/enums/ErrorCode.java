@@ -26,6 +26,8 @@ public enum ErrorCode {
     ACCOUNT_LOCKED("ERP-1006", "Account is locked", HttpStatus.UNAUTHORIZED),
     ACCOUNT_INACTIVE("ERP-1007", "Account is inactive", HttpStatus.UNAUTHORIZED),
     REFRESH_TOKEN_INVALID("ERP-1008", "Refresh token is invalid", HttpStatus.UNAUTHORIZED),
+    RATE_LIMIT_EXCEEDED("ERP-1009", "Too many requests", HttpStatus.TOO_MANY_REQUESTS),
+    TENANT_MISMATCH("ERP-1010", "Tenant mismatch", HttpStatus.FORBIDDEN),
 
     // Business foundation
     BUSINESS_RULE_VIOLATION("ERP-2001", "Business rule violation", HttpStatus.UNPROCESSABLE_ENTITY),

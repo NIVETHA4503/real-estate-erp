@@ -11,7 +11,7 @@ import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SecurityException;
-import lombok.RequiredArgsConstructor;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
@@ -25,7 +25,6 @@ import java.util.UUID;
  * Issues and validates JWT access / refresh tokens.
  */
 @Component
-@RequiredArgsConstructor
 public class JwtTokenProvider {
 
     public static final String CLAIM_TOKEN_TYPE = "typ";
@@ -37,6 +36,16 @@ public class JwtTokenProvider {
     public static final String TOKEN_TYPE_REFRESH = "refresh";
 
     private final JwtProperties jwtProperties;
+    private SecretKey secretKey;
+
+    public JwtTokenProvider(JwtProperties jwtProperties) {
+        this.jwtProperties = jwtProperties;
+    }
+
+    @PostConstruct
+    void initSigningKey() {
+        this.secretKey = resolveSigningKey(jwtProperties.getSecret());
+    }
 
     public String generateAccessToken(AuthenticatedUser user) {
         Instant now = Instant.now();
@@ -45,16 +54,18 @@ public class JwtTokenProvider {
 
         return Jwts.builder()
                 .issuer(jwtProperties.getIssuer())
+                .audience().add(jwtProperties.getAudience()).and()
                 .subject(user.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
+                .notBefore(Date.from(now.minusSeconds(5)))
                 .id(UUID.randomUUID().toString())
                 .claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_ACCESS)
                 .claim(CLAIM_USER_PUBLIC_ID, user.getUserPublicId().toString())
                 .claim(CLAIM_COMPANY_PUBLIC_ID, user.getCompanyPublicId().toString())
                 .claim(CLAIM_COMPANY_CODE, user.getCompanyCode())
                 .claim(CLAIM_AUTHORITIES, authorities)
-                .signWith(signingKey())
+                .signWith(secretKey)
                 .compact();
     }
 
@@ -64,22 +75,26 @@ public class JwtTokenProvider {
 
         return Jwts.builder()
                 .issuer(jwtProperties.getIssuer())
+                .audience().add(jwtProperties.getAudience()).and()
                 .subject(user.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
+                .notBefore(Date.from(now.minusSeconds(5)))
                 .id(UUID.randomUUID().toString())
                 .claim(CLAIM_TOKEN_TYPE, TOKEN_TYPE_REFRESH)
                 .claim(CLAIM_USER_PUBLIC_ID, user.getUserPublicId().toString())
                 .claim(CLAIM_COMPANY_PUBLIC_ID, user.getCompanyPublicId().toString())
-                .signWith(signingKey())
+                .signWith(secretKey)
                 .compact();
     }
 
     public Claims parseClaims(String token) {
         try {
             return Jwts.parser()
-                    .verifyWith(signingKey())
+                    .verifyWith(secretKey)
                     .requireIssuer(jwtProperties.getIssuer())
+                    .requireAudience(jwtProperties.getAudience())
+                    .clockSkewSeconds(30)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
@@ -118,15 +133,20 @@ public class JwtTokenProvider {
         return jwtProperties.getIssuer();
     }
 
-    private SecretKey signingKey() {
-        byte[] keyBytes = jwtProperties.getSecret().getBytes(StandardCharsets.UTF_8);
+    private static SecretKey resolveSigningKey(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("JWT secret must be configured");
+        }
+        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            // Fall back to Base64 decode if provided as encoded secret
             try {
-                keyBytes = Decoders.BASE64.decode(jwtProperties.getSecret());
-            } catch (RuntimeException ignored) {
-                // keep UTF-8 bytes; Keys.hmacShaKeyFor will validate length
+                keyBytes = Decoders.BASE64.decode(secret);
+            } catch (RuntimeException ex) {
+                throw new IllegalStateException("JWT secret must be at least 256 bits", ex);
             }
+        }
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException("JWT secret must be at least 256 bits");
         }
         return Keys.hmacShaKeyFor(keyBytes);
     }

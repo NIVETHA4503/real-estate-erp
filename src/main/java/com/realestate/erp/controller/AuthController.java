@@ -9,6 +9,7 @@ import com.realestate.erp.dto.auth.LogoutRequestDto;
 import com.realestate.erp.dto.auth.RefreshTokenRequestDto;
 import com.realestate.erp.response.ApiResponse;
 import com.realestate.erp.service.AuthService;
+import com.realestate.erp.util.ClientIpResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,8 +38,8 @@ public class AuthController {
             HttpServletRequest servletRequest) {
         AuthTokenResponseDto tokens = authService.login(
                 request,
-                servletRequest.getRemoteAddr(),
-                servletRequest.getHeader("User-Agent"));
+                ClientIpResolver.resolve(servletRequest),
+                ClientIpResolver.truncateUserAgent(servletRequest.getHeader("User-Agent")));
         return ResponseEntity.ok(ApiResponse.success("Login successful", tokens));
     }
 
@@ -49,8 +50,8 @@ public class AuthController {
             HttpServletRequest servletRequest) {
         AuthTokenResponseDto tokens = authService.refresh(
                 request,
-                servletRequest.getRemoteAddr(),
-                servletRequest.getHeader("User-Agent"));
+                ClientIpResolver.resolve(servletRequest),
+                ClientIpResolver.truncateUserAgent(servletRequest.getHeader("User-Agent")));
         return ResponseEntity.ok(ApiResponse.success(tokens));
     }
 

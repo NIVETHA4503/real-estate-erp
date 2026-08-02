@@ -42,6 +42,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = header.substring(ApiConstants.BEARER_PREFIX.length()).trim();
+        if (token.isEmpty()) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         try {
             Claims claims = jwtTokenProvider.parseClaims(token);
             if (!jwtTokenProvider.isAccessToken(claims)) {
@@ -50,8 +55,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             UUID userPublicId = jwtTokenProvider.getUserPublicId(claims);
+            UUID companyPublicId = jwtTokenProvider.getCompanyPublicId(claims);
             AuthenticatedUser principal = userDetailsService.loadByPublicId(userPublicId);
             if (!principal.isEnabled()) {
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            // Multi-tenant claim binding — prevent cross-tenant token misuse
+            if (!principal.getCompanyPublicId().equals(companyPublicId)) {
+                log.warn("JWT tenant claim mismatch for userPublicId={}", userPublicId);
+                SecurityContextHolder.clearContext();
                 filterChain.doFilter(request, response);
                 return;
             }
@@ -66,7 +80,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     principal.getCompanyPublicId(),
                     principal.getCompanyCode()));
         } catch (Exception ex) {
-            log.debug("JWT authentication skipped: {}", ex.getMessage());
+            // Never log token material or stack traces at info/warn for auth noise
+            log.debug("JWT authentication rejected");
             SecurityContextHolder.clearContext();
         }
 

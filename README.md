@@ -107,8 +107,8 @@ Protected APIs require `Authorization: Bearer <accessToken>`. Health, Swagger, a
 
 ## Next iterations
 
-1. JWT access + refresh tokens
-2. Tenant resolution filter from JWT / header
+1. User/role admin APIs
+2. Tenant resolution hardening from JWT claims only
 3. S3/MinIO `FileStorageService` implementation
 4. SMTP / SMS provider implementations
 5. Business modules (Property, Lead, Client, Deal, …)

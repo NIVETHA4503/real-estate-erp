@@ -4,10 +4,6 @@ import com.realestate.erp.config.AppProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/**
- * Typed accessor for JWT settings.
- * Token issuance / validation will be implemented in the authentication module.
- */
 @Component
 @RequiredArgsConstructor
 public class JwtProperties {
@@ -28,5 +24,9 @@ public class JwtProperties {
 
     public String getIssuer() {
         return appProperties.security().jwt().issuer();
+    }
+
+    public String getAudience() {
+        return appProperties.security().jwt().audience();
     }
 }

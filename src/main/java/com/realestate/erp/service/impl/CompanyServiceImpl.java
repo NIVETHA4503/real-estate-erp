@@ -64,15 +64,24 @@ public class CompanyServiceImpl implements CompanyService {
     @Override
     @Transactional(readOnly = true)
     public CompanyResponseDto getByPublicId(UUID publicId) {
-        return companyMapper.toDto(getEntity(publicId));
+        Company entity = getEntity(publicId);
+        assertTenantAccess(entity);
+        return companyMapper.toDto(entity);
     }
 
     @Override
     @Transactional(readOnly = true)
     public PageResponse<CompanyResponseDto> findAll(PageRequestDto pageRequest) {
-        Page<Company> page = companyRepository.findAll(
-                BaseSpecification.activeAndNotDeleted(),
-                PaginationUtils.toPageable(pageRequest));
+        var spec = BaseSpecification.<Company>activeAndNotDeleted();
+        Long tenantCompanyId = SecurityUtils.getCurrentCompanyId().orElse(null);
+        boolean superAdmin = SecurityUtils.getCurrentUser()
+                .map(user -> user.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority())))
+                .orElse(false);
+        if (tenantCompanyId != null && !superAdmin) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("id"), tenantCompanyId));
+        }
+        Page<Company> page = companyRepository.findAll(spec, PaginationUtils.toPageable(pageRequest));
         return PageResponse.from(page.map(companyMapper::toDto));
     }
 
@@ -90,5 +99,16 @@ public class CompanyServiceImpl implements CompanyService {
     private Company getEntity(UUID publicId) {
         return companyRepository.findByPublicIdAndDeletedAtIsNull(publicId)
                 .orElseThrow(() -> new ResourceNotFoundException("Company", publicId));
+    }
+
+    private void assertTenantAccess(Company entity) {
+        Long tenantCompanyId = SecurityUtils.getCurrentCompanyId().orElse(null);
+        boolean superAdmin = SecurityUtils.getCurrentUser()
+                .map(user -> user.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority())))
+                .orElse(false);
+        if (tenantCompanyId != null && !superAdmin && !tenantCompanyId.equals(entity.getId())) {
+            throw new ResourceNotFoundException("Company", entity.getPublicId());
+        }
     }
 }

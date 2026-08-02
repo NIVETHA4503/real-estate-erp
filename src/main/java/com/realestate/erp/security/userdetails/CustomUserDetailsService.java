@@ -62,7 +62,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .companyCode(user.getCompany().getCompanyCode())
                 .username(user.getUsername())
                 .email(user.getEmail())
-                .password(user.getPasswordHash())
+                .password("") // never expose password hash in the security context
                 .active(active)
                 .locked(locked)
                 .authorities(authorities)

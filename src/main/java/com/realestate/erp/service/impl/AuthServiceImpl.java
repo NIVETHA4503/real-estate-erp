@@ -1,7 +1,6 @@
 package com.realestate.erp.service.impl;
 
 import com.realestate.erp.activity.ActivityLogService;
-import com.realestate.erp.constants.ConfigKeys;
 import com.realestate.erp.dto.auth.AuthTokenResponseDto;
 import com.realestate.erp.dto.auth.CurrentUserResponseDto;
 import com.realestate.erp.dto.auth.LoginRequestDto;
@@ -12,21 +11,21 @@ import com.realestate.erp.entity.Permission;
 import com.realestate.erp.entity.RefreshToken;
 import com.realestate.erp.entity.Role;
 import com.realestate.erp.entity.UserAccount;
+import com.realestate.erp.enums.CompanyStatus;
 import com.realestate.erp.enums.ErrorCode;
 import com.realestate.erp.enums.UserStatus;
 import com.realestate.erp.exception.BusinessException;
 import com.realestate.erp.repository.CompanyRepository;
-import com.realestate.erp.repository.RefreshTokenRepository;
 import com.realestate.erp.repository.UserAccountRepository;
 import com.realestate.erp.security.JwtTokenProvider;
 import com.realestate.erp.security.userdetails.AuthenticatedUser;
 import com.realestate.erp.security.userdetails.CustomUserDetailsService;
-import com.realestate.erp.service.ApplicationConfigService;
 import com.realestate.erp.service.AuthService;
+import com.realestate.erp.service.LoginAttemptService;
+import com.realestate.erp.service.RefreshTokenService;
 import com.realestate.erp.tenant.TenantContext;
 import com.realestate.erp.tenant.TenantContextHolder;
 import com.realestate.erp.util.SecurityUtils;
-import com.realestate.erp.util.TokenHashUtils;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,26 +44,47 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    /**
+     * Dummy BCrypt hash used for constant-time password verification when the user is unknown.
+     */
+    private static final String DUMMY_PASSWORD_HASH =
+            "$2a$12$EUPWIiypLB9TlFWTNlTjFu.yoPzft5x/6YaIpOgGuIgeGsUjXigPC";
+
     private final CompanyRepository companyRepository;
     private final UserAccountRepository userAccountRepository;
-    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
-    private final ApplicationConfigService applicationConfigService;
+    private final LoginAttemptService loginAttemptService;
+    private final RefreshTokenService refreshTokenService;
     private final ActivityLogService activityLogService;
 
     @Override
     @Transactional
     public AuthTokenResponseDto login(LoginRequestDto request, String ipAddress, String userAgent) {
         Company company = companyRepository.findByCompanyCodeAndDeletedAtIsNull(request.companyCode())
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
+                .orElse(null);
 
-        UserAccount user = userAccountRepository
-                .findWithAccessByCompanyIdAndLogin(company.getId(), request.usernameOrEmail().trim())
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
+        UserAccount user = null;
+        if (company != null) {
+            user = userAccountRepository
+                    .findWithAccessByCompanyIdAndLogin(company.getId(), request.usernameOrEmail().trim())
+                    .orElse(null);
+        }
+
+        // Constant-time style verification to reduce user-enumeration timing signal
+        String hashToCheck = user != null ? user.getPasswordHash() : DUMMY_PASSWORD_HASH;
+        boolean passwordMatches = passwordEncoder.matches(request.password(), hashToCheck);
+
+        if (company == null || user == null || !passwordMatches) {
+            if (user != null) {
+                loginAttemptService.registerFailure(user, Instant.now());
+            }
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
 
         assertCompanyMatch(user, company);
+        assertCompanyEligible(company);
         Instant now = Instant.now();
 
         if (user.getStatus() == UserStatus.INACTIVE || !user.isActive()) {
@@ -74,21 +94,12 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
         }
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            registerFailedLogin(user, now);
-            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
-        }
-
-        user.setFailedLoginAttempts(0);
-        user.setLockedUntil(null);
-        if (user.getStatus() == UserStatus.LOCKED) {
-            user.setStatus(UserStatus.ACTIVE);
-        }
+        loginAttemptService.reset(user);
         user.setLastLoginAt(now);
         userAccountRepository.save(user);
 
         TenantContextHolder.set(new TenantContext(company.getId(), company.getPublicId(), company.getCompanyCode()));
-        activityLogService.logLogin(ipAddress, userAgent);
+        safelyLogLogin(ipAddress, userAgent);
 
         AuthenticatedUser principal = userDetailsService.toAuthenticatedUser(user);
         return issueTokens(principal, user, company, ipAddress, userAgent);
@@ -102,49 +113,45 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
         }
 
-        String tokenHash = TokenHashUtils.sha256(request.refreshToken());
-        RefreshToken stored = refreshTokenRepository.findByTokenHashAndDeletedAtIsNull(tokenHash)
-                .orElseThrow(() -> new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID));
-
+        RefreshToken stored = refreshTokenService.requireActive(request.refreshToken());
         Instant now = Instant.now();
-        if (!stored.isActive(now)) {
-            throw new BusinessException(ErrorCode.REFRESH_TOKEN_INVALID);
-        }
 
         UserAccount user = stored.getUser();
         if (user.isDeleted() || !user.isActive() || user.getStatus() != UserStatus.ACTIVE || user.isLocked(now)) {
             throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
         }
 
-        stored.setRevokedAt(now);
-        String newRefresh = jwtTokenProvider.generateRefreshToken(userDetailsService.toAuthenticatedUser(user));
-        stored.setReplacedBy(TokenHashUtils.sha256(newRefresh));
-        refreshTokenRepository.save(stored);
-
         Company company = user.getCompany();
+        assertCompanyEligible(company);
+        UUID claimCompanyPublicId = jwtTokenProvider.getCompanyPublicId(claims);
+        if (!company.getPublicId().equals(claimCompanyPublicId)) {
+            throw new BusinessException(ErrorCode.TENANT_MISMATCH);
+        }
+
+        refreshTokenService.revoke(stored, now);
+        AuthenticatedUser principal = userDetailsService.toAuthenticatedUser(user);
+        String newRefresh = jwtTokenProvider.generateRefreshToken(principal);
+        stored.setReplacedBy(com.realestate.erp.util.TokenHashUtils.sha256(newRefresh));
+
         TenantContextHolder.set(new TenantContext(company.getId(), company.getPublicId(), company.getCompanyCode()));
 
-        AuthenticatedUser principal = userDetailsService.toAuthenticatedUser(user);
         String accessToken = jwtTokenProvider.generateAccessToken(principal);
-        persistRefreshToken(user, company, newRefresh, ipAddress, userAgent);
-
+        refreshTokenService.store(user, company, newRefresh, ipAddress, userAgent);
         return toTokenResponse(principal, accessToken, newRefresh);
     }
 
     @Override
     @Transactional
     public void logout(LogoutRequestDto request) {
-        String tokenHash = TokenHashUtils.sha256(request.refreshToken());
-        refreshTokenRepository.findByTokenHashAndDeletedAtIsNull(tokenHash).ifPresent(token -> {
-            token.setRevokedAt(Instant.now());
-            refreshTokenRepository.save(token);
+        refreshTokenService.findUsable(request.refreshToken()).ifPresent(token -> {
+            refreshTokenService.revoke(token, Instant.now());
             if (token.getCompany() != null) {
                 TenantContextHolder.set(new TenantContext(
                         token.getCompany().getId(),
                         token.getCompany().getPublicId(),
                         token.getCompany().getCompanyCode()));
             }
-            activityLogService.logLogout(token.getIpAddress(), token.getUserAgent());
+            safelyLogLogout(token.getIpAddress(), token.getUserAgent());
         });
     }
 
@@ -156,6 +163,11 @@ public class AuthServiceImpl implements AuthService {
 
         UserAccount user = userAccountRepository.findWithAccessByPublicId(principal.getUserPublicId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+
+        if (!user.getCompany().getId().equals(principal.getCompanyId())
+                || !user.getCompany().getPublicId().equals(principal.getCompanyPublicId())) {
+            throw new BusinessException(ErrorCode.TENANT_MISMATCH);
+        }
 
         List<String> roles = user.getRoles().stream()
                 .map(Role::getCode)
@@ -182,18 +194,6 @@ public class AuthServiceImpl implements AuthService {
                 permissions);
     }
 
-    private void registerFailedLogin(UserAccount user, Instant now) {
-        int maxAttempts = applicationConfigService.getInt(ConfigKeys.MAX_LOGIN_ATTEMPTS, 5);
-        int attempts = user.getFailedLoginAttempts() + 1;
-        user.setFailedLoginAttempts(attempts);
-        if (attempts >= maxAttempts) {
-            user.setStatus(UserStatus.LOCKED);
-            user.setLockedUntil(now.plusSeconds(15 * 60L));
-            log.warn("User {} locked after {} failed attempts", user.getPublicId(), attempts);
-        }
-        userAccountRepository.save(user);
-    }
-
     private AuthTokenResponseDto issueTokens(
             AuthenticatedUser principal,
             UserAccount user,
@@ -202,24 +202,8 @@ public class AuthServiceImpl implements AuthService {
             String userAgent) {
         String accessToken = jwtTokenProvider.generateAccessToken(principal);
         String refreshToken = jwtTokenProvider.generateRefreshToken(principal);
-        persistRefreshToken(user, company, refreshToken, ipAddress, userAgent);
+        refreshTokenService.store(user, company, refreshToken, ipAddress, userAgent);
         return toTokenResponse(principal, accessToken, refreshToken);
-    }
-
-    private void persistRefreshToken(
-            UserAccount user,
-            Company company,
-            String rawRefreshToken,
-            String ipAddress,
-            String userAgent) {
-        RefreshToken entity = new RefreshToken();
-        entity.setUser(user);
-        entity.setCompany(company);
-        entity.setTokenHash(TokenHashUtils.sha256(rawRefreshToken));
-        entity.setExpiresAt(Instant.now().plusMillis(jwtTokenProvider.getRefreshTokenExpirationMs()));
-        entity.setIpAddress(ipAddress);
-        entity.setUserAgent(userAgent);
-        refreshTokenRepository.save(entity);
     }
 
     private AuthTokenResponseDto toTokenResponse(AuthenticatedUser principal, String accessToken, String refreshToken) {
@@ -251,6 +235,32 @@ public class AuthServiceImpl implements AuthService {
     private void assertCompanyMatch(UserAccount user, Company company) {
         if (user.getCompany() == null || !user.getCompany().getId().equals(company.getId())) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+    }
+
+    private void assertCompanyEligible(Company company) {
+        if (company == null || company.isDeleted() || !company.isActive()) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
+        CompanyStatus status = company.getStatus();
+        if (status == CompanyStatus.SUSPENDED || status == CompanyStatus.EXPIRED || status == CompanyStatus.INACTIVE) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
+    }
+
+    private void safelyLogLogin(String ipAddress, String userAgent) {
+        try {
+            activityLogService.logLogin(ipAddress, userAgent);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to persist login activity log");
+        }
+    }
+
+    private void safelyLogLogout(String ipAddress, String userAgent) {
+        try {
+            activityLogService.logLogout(ipAddress, userAgent);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to persist logout activity log");
         }
     }
 }

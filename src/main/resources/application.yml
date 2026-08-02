@@ -147,12 +147,15 @@ app:
     allow-credentials: true
     max-age: 3600
   security:
-    # JWT configuration prepared for future authentication implementation
     jwt:
       secret: ${JWT_SECRET:change-me-in-production-use-at-least-256-bit-secret-key}
       access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
       refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
       issuer: real-estate-erp
+      audience: real-estate-erp-api
+    rate-limit:
+      requests: ${AUTH_RATE_LIMIT_REQUESTS:20}
+      window-ms: ${AUTH_RATE_LIMIT_WINDOW_MS:60000}
   pagination:
     default-page: 0
     default-size: 20

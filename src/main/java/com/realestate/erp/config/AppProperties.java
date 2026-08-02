@@ -18,6 +18,16 @@ public record AppProperties(
 
     public AppProperties {
         storage = storage == null ? new Storage("./storage") : storage;
+        security = security == null
+                ? new Security(
+                        new Security.Jwt(
+                                "change-me-in-production-use-at-least-256-bit-secret-key",
+                                900_000L,
+                                604_800_000L,
+                                "real-estate-erp",
+                                "real-estate-erp-api"),
+                        new Security.RateLimit(20, 60_000L))
+                : security;
     }
 
     public record Cors(
@@ -35,13 +45,24 @@ public record AppProperties(
         }
     }
 
-    public record Security(Jwt jwt) {
+    public record Security(Jwt jwt, RateLimit rateLimit) {
+        public Security {
+            rateLimit = rateLimit == null ? new RateLimit(20, 60_000L) : rateLimit;
+        }
+
         public record Jwt(
                 String secret,
                 long accessTokenExpirationMs,
                 long refreshTokenExpirationMs,
-                String issuer
+                String issuer,
+                String audience
         ) {
+            public Jwt {
+                audience = audience == null || audience.isBlank() ? issuer : audience;
+            }
+        }
+
+        public record RateLimit(int requests, long windowMs) {
         }
     }
 
